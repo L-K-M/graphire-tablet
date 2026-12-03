@@ -70,6 +70,7 @@ cd graphire-tablet
 Click the **pencil icon** in the menu bar:
 
 - **Settings…** has three tabs. **General** shows the connection and tablet-wide settings. **Pen** controls screen mapping, pressure and side switches. **Mouse** controls speed and lift-off height. Mouse speed also applies when the pen uses relative mode.
+- Hover over an ⓘ beside a setting for a quick explanation, or click it to keep the tip open while you read.
 - **Open at Login:** on by default after first launch.
 - The menu warns you if the Wacom driver is still running.
 - Opening the app again (Finder, Spotlight or Launchpad) also opens Settings.

@@ -32,7 +32,55 @@ struct PressureBar: View {
             }
         }
         .frame(width: 180, height: 8)
-        .help("Blue: current pen pressure. Red line: where the tip starts clicking.")
+        .help("The filled bar shows pen pressure. The red mark shows where the tip starts to click.")
+    }
+}
+
+private struct SettingWithInfo<Control: View>: View {
+    let title: String
+    let explanation: String
+    let detail: String?
+    let control: Control
+    @State private var showingInfo = false
+
+    init(_ title: String, _ explanation: String, detail: String? = nil, @ViewBuilder control: () -> Control) {
+        self.title = title
+        self.explanation = explanation
+        self.detail = detail
+        self.control = control()
+    }
+
+    var body: some View {
+        LabeledContent {
+            control.labelsHidden()
+        } label: {
+            VStack(alignment: .leading) {
+                HStack(spacing: 4) {
+                    Text(title)
+                    Button {
+                        showingInfo.toggle()
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("About \(title)")
+                    .help(explanation)
+                    .popover(isPresented: $showingInfo) {
+                        Text(explanation)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(12)
+                            .frame(width: 260, alignment: .leading)
+                            .onExitCommand { showingInfo = false }
+                    }
+                }
+                if let detail {
+                    Text(detail).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+        }
     }
 }
 
@@ -160,19 +208,25 @@ struct SettingsView: View {
     private var penTab: some View {
         Form {
             Section("Tracking") {
-                Picker("Mode", selection: $settings.mode) {
-                    ForEach(TrackingMode.allCases) { Text($0.title).tag($0) }
+                SettingWithInfo("Mode", "In Pen mode, each spot on the tablet maps to a spot on the screen. In Mouse mode, you can lift and reposition the pen to keep moving from the current pointer position.") {
+                    Picker("Mode", selection: $settings.mode) {
+                        ForEach(TrackingMode.allCases) { Text($0.title).tag($0) }
+                    }
                 }
                 if settings.mode == .pen {
                     Picker("Screen", selection: $settings.displayUUID) {
                         ForEach(displays) { Text($0.name).tag($0.id) }
                         Text("All Displays").tag(Settings.allDisplays)
                     }
-                    Toggle("Force proportions", isOn: $settings.forceProportions)
-                        .help("Uses only part of the tablet so circles stay round.")
-                    Slider(value: $settings.smoothing, in: 0...0.8) {
-                        Text("Smoothing")
-                    } minimumValueLabel: { Text("Off") } maximumValueLabel: { Text("Max") }
+                    SettingWithInfo("Force proportions", "Matches the shape of the active tablet area to your screen so a circle you draw stays round. This can leave part of the tablet unused.") {
+                        Toggle("Force proportions", isOn: $settings.forceProportions)
+                            .toggleStyle(.switch)
+                    }
+                    SettingWithInfo("Smoothing", "Increase smoothing to steady a shaky pen stroke. Lower it if the pointer feels slow to follow your hand.") {
+                        Slider(value: $settings.smoothing, in: 0...0.8) {
+                            Text("Smoothing")
+                        } minimumValueLabel: { Text("Off") } maximumValueLabel: { Text("Max") }
+                    }
                 }
             }
 
@@ -180,12 +234,16 @@ struct SettingsView: View {
                 LabeledContent("Current pressure") {
                     PressureBar(value: state.pressure, threshold: settings.tipThreshold)
                 }
-                Slider(value: $settings.tipThreshold, in: 0...0.4) {
-                    Text("Tip feel")
-                } minimumValueLabel: { Text("Soft") } maximumValueLabel: { Text("Firm") }
-                Slider(value: curveBinding, in: -1...1) {
-                    Text("Pressure curve")
-                } minimumValueLabel: { Text("Soft") } maximumValueLabel: { Text("Firm") }
+                SettingWithInfo("Tip feel", "Sets how firmly you need to press before the pen tip clicks. The red mark on the pressure meter shows that threshold.") {
+                    Slider(value: $settings.tipThreshold, in: 0...0.4) {
+                        Text("Tip feel")
+                    } minimumValueLabel: { Text("Soft") } maximumValueLabel: { Text("Firm") }
+                }
+                SettingWithInfo("Pressure curve", "Soft sends more pressure to your drawing app for a light stroke. Firm takes a heavier touch to produce the same effect.") {
+                    Slider(value: curveBinding, in: -1...1) {
+                        Text("Pressure curve")
+                    } minimumValueLabel: { Text("Soft") } maximumValueLabel: { Text("Firm") }
+                }
             }
 
             Section("Side Switch") {
@@ -203,26 +261,25 @@ struct SettingsView: View {
     private var mouseTab: some View {
         Form {
             Section("Tracking") {
-                Slider(value: $settings.mouseSpeed, in: 0.25...12) {
-                    Text("Speed")
-                } minimumValueLabel: { Text("Slow") } maximumValueLabel: { Text("Fast") }
-                .help("Also sets the pen speed in relative mode.")
+                SettingWithInfo("Speed", "Sets how far the pointer travels when you move the cordless mouse. It also sets the pen speed in Mouse (relative) mode.") {
+                    Slider(value: $settings.mouseSpeed, in: 0.25...12) {
+                        Text("Speed")
+                    } minimumValueLabel: { Text("Slow") } maximumValueLabel: { Text("Fast") }
+                }
             }
 
             Section {
                 if state.supportsMouseLiftOff {
                     Toggle("Stop tracking when lifted", isOn: $settings.mouseLiftOffEnabled)
                     if settings.mouseLiftOffEnabled {
-                        Slider(value: liftOffHeight, in: 1...63) {
-                            VStack(alignment: .leading) {
+                        SettingWithInfo("Lift-off height", "Lower this to reposition the mouse with a smaller lift. Raise it if the pointer stops moving while the mouse is still flat on the tablet.",
+                                        detail: "\(Int(settings.mouseLiftOffHeight)) / 63") {
+                            Slider(value: liftOffHeight, in: 1...63) {
                                 Text("Lift-off height")
-                                Text("\(Int(settings.mouseLiftOffHeight)) / 63")
-                                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                            }
-                        } minimumValueLabel: { Text("Lower") } maximumValueLabel: { Text("Higher") }
-                        .accessibilityLabel("Lift-off height")
-                        .accessibilityValue("\(Int(settings.mouseLiftOffHeight)) out of 63")
-                        .disabled(calibration.secondsRemaining != nil)
+                            } minimumValueLabel: { Text("Lower") } maximumValueLabel: { Text("Higher") }
+                            .accessibilityValue("\(Int(settings.mouseLiftOffHeight)) out of 63")
+                            .disabled(calibration.secondsRemaining != nil)
+                        }
 
                         if calibration.secondsRemaining == nil, let rest = settings.mouseRestingDistance {
                             LabeledContent("Height above tablet") {
