@@ -19,7 +19,10 @@ Wacom's last drivers for these tablets are Intel-only. On Apple Silicon Macs the
 - **Graphire4 tablet buttons and wheel:** assign each button to back, forward, undo, redo or a click; the wheel scrolls or zooms.
 - Menu-bar icon, **open at login**, and recovers after sleep and when the tablet is unplugged and plugged back in.
 
-<p align="center"><img src="screenshots/settings.png" width="420" alt="Graphire Tablet settings window"></p>
+<p align="center">
+  <img src="screenshots/general.png" width="320" alt="General settings with an illustration of the connected Wacom Graphire">
+  <img src="screenshots/settings.png" width="320" alt="Mouse settings for the cordless Graphire mouse">
+</p>
 
 ## Requirements
 
@@ -69,7 +72,7 @@ cd graphire-tablet
 
 Click the **pencil icon** in the menu bar:
 
-- **Settings…** has three tabs. **General** shows the connection and tablet-wide settings. **Pen** controls screen mapping, pressure and side switches. **Mouse** controls pointer speed, jitter reduction, the cordless mouse wheel and lift-off height. Mouse speed also applies when the pen uses relative mode.
+- **Settings…** has three tabs. **General** shows an illustration of the connected tablet, its active tool and tablet-wide settings. An unplugged USB cable appears when no tablet is connected. **Pen** controls screen mapping, pressure and side switches. **Mouse** controls pointer speed, jitter reduction, the cordless mouse wheel and lift-off height. Mouse speed also applies when the pen uses relative mode.
 - Hover over an ⓘ beside a setting for a quick explanation, or click it to keep the tip open while you read.
 - **Open at Login:** on by default after first launch.
 - The menu warns you if the Wacom driver is still running.

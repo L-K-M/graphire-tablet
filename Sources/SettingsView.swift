@@ -36,6 +36,31 @@ struct PressureBar: View {
     }
 }
 
+private struct TabletIllustration: View {
+    let name: String
+    private static let images = NSCache<NSString, NSImage>()
+
+    private var image: NSImage? {
+        if let image = Self.images.object(forKey: name as NSString) { return image }
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "DeviceArt"),
+              let image = NSImage(contentsOf: url) else { return nil }
+        Self.images.setObject(image, forKey: name as NSString)
+        return image
+    }
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+            } else {
+                Image(systemName: "pencil.and.outline").font(.largeTitle).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 154, height: 94)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct SettingWithInfo<Control: View>: View {
     let title: String
     let explanation: String
@@ -106,15 +131,6 @@ struct SettingsView: View {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
     }
 
-    private var connectionText: String {
-        switch state.connection {
-        case .searching: return "Not connected"
-        case .connected:
-            return state.modelName.isEmpty ? "Connected" : state.modelName + (state.modelTested ? "" : " (untested model)")
-        case .failed(let msg): return msg
-        }
-    }
-
     /// Pressure curve slider runs on a log scale: -1 (soft) ... 0 (linear) ... +1 (firm).
     private var curveBinding: Binding<Double> {
         Binding(get: { log2(settings.pressureCurve) / 1.5 },
@@ -156,8 +172,8 @@ struct SettingsView: View {
 
     private var generalTab: some View {
         Form {
-            Section("Status") {
-                LabeledContent("Tablet", value: connectionText)
+            Section {
+                deviceSummary
                 if !state.accessibilityGranted {
                     HStack {
                         Text("Accessibility permission needed")
@@ -166,22 +182,18 @@ struct SettingsView: View {
                         Button("Open Settings…") { Privacy.openAccessibility() }
                     }
                 }
-                LabeledContent("Tool", value: state.tool)
             }
 
             Section("Tablet") {
                 Toggle("Left-handed (rotate tablet 180°)", isOn: $settings.leftHanded)
-            }
-
-            if state.hasPad {
-                Section("Tablet Buttons") {
-                    Picker("Left button", selection: $settings.padBackButton) {
+                if state.hasPad {
+                    Picker("Left tablet button", selection: $settings.padBackButton) {
                         ForEach(PadAction.allCases) { Text($0.title).tag($0) }
                     }
-                    Picker("Right button", selection: $settings.padForwardButton) {
+                    Picker("Right tablet button", selection: $settings.padForwardButton) {
                         ForEach(PadAction.allCases) { Text($0.title).tag($0) }
                     }
-                    Picker("Wheel", selection: $settings.padWheel) {
+                    Picker("Tablet wheel", selection: $settings.padWheel) {
                         ForEach(PadWheelAction.allCases) { Text($0.title).tag($0) }
                     }
                 }
@@ -199,9 +211,7 @@ struct SettingsView: View {
                         settings.resetToDefaults()
                     }
                 }
-            }
-
-            Section {
+            } footer: {
                 VStack(spacing: 2) {
                     Text("Graphire Tablet \(appVersion)")
                     Text("© 2026 Walter Tengler · MIT License")
@@ -212,6 +222,39 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var deviceSummary: some View {
+        let model = state.connection == .connected ? state.connectedModel : nil
+        return HStack(spacing: 20) {
+            TabletIllustration(name: model?.illustrationName ?? "disconnected")
+            VStack(alignment: .leading, spacing: 5) {
+                switch state.connection {
+                case .connected:
+                    Text(model.map { "Wacom " + $0.name } ?? "Wacom tablet")
+                        .font(.title2.weight(.semibold))
+                    HStack(spacing: 6) {
+                        Circle().fill(.green).frame(width: 7, height: 7).accessibilityHidden(true)
+                        Text("Connected via USB")
+                    }
+                    Text(state.tool == "—" ? "No tool in range" : "Active tool · \(state.tool)")
+                        .foregroundStyle(.secondary)
+                    if model?.tested == false {
+                        Text("Untested model").font(.caption).foregroundStyle(.secondary)
+                    }
+                case .searching:
+                    Text("No device found").font(.title2.weight(.semibold))
+                    Text("Connect your tablet via USB.").foregroundStyle(.secondary)
+                case .failed(let reason):
+                    Text("Connection failed").font(.title2.weight(.semibold))
+                    Text(reason).foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 
     private var penTab: some View {

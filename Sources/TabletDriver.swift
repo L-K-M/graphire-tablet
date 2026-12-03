@@ -11,10 +11,9 @@ final class TabletState: ObservableObject {
     @Published var tool: String = "—"
     @Published var pressure: Double = 0
     @Published var accessibilityGranted = false
-    @Published var modelName: String = ""
-    @Published var modelTested = true
-    @Published var hasPad = false
-    @Published var supportsMouseLiftOff = false
+    @Published var connectedModel: TabletModel?
+    var hasPad: Bool { connectedModel?.hasPad == true }
+    var supportsMouseLiftOff: Bool { connectedModel?.supportsMouseLiftOff == true }
     @Published var mouseDistance: Int?
 }
 
@@ -149,27 +148,24 @@ final class TabletDriver {
 
     private func attached(_ dev: IOHIDDevice) {
         let pid = (IOHIDDeviceGetProperty(dev, kIOHIDProductIDKey as CFString) as? NSNumber)?.intValue ?? 0
-        model = TabletModel.find(productID: pid) ?? TabletModel.all[0]
+        guard let matched = TabletModel.find(productID: pid) else { return }
+        model = matched
         Log.write(String(format: "tablet attached: %@ (056A:%04X)", model.name, pid))
         device = dev
         mappingRect = nil
-        state.modelName = "Wacom " + model.name
-        state.modelTested = model.tested
-        state.hasPad = model.hasPad
-        state.supportsMouseLiftOff = model.supportsMouseLiftOff
+        state.connectedModel = model
         state.connection = .connected
         setTabletMode()
     }
 
     private func removed(_ dev: IOHIDDevice) {
+        guard device == dev else { return }
         Log.write("tablet removed")
         calibration.interrupted()
         jitterCalibration.interrupted()
         if inProximity { leaveProximity() }
         device = nil
-        state.modelName = ""
-        state.hasPad = false
-        state.supportsMouseLiftOff = false
+        state.connectedModel = nil
         state.connection = .searching
     }
 
