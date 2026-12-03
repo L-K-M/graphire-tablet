@@ -62,6 +62,19 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        TabView {
+            generalTab.tabItem { Label("General", systemImage: "gearshape") }
+            penTab.tabItem { Label("Pen", systemImage: "pencil.tip") }
+            mouseTab.tabItem { Label("Mouse", systemImage: "computermouse") }
+        }
+        .frame(width: 500, height: 560)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            displays = Displays.all()
+        }
+        .onAppear { openAtLogin = LoginItem.isEnabled }
+    }
+
+    private var generalTab: some View {
         Form {
             Section("Status") {
                 LabeledContent("Tablet", value: connectionText)
@@ -74,47 +87,10 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent("Tool", value: state.tool)
-                LabeledContent("Pressure") { PressureBar(value: state.pressure, threshold: settings.tipThreshold) }
             }
 
-            Section("Tracking") {
-                Picker("Mode", selection: $settings.mode) {
-                    ForEach(TrackingMode.allCases) { Text($0.title).tag($0) }
-                }
-                if settings.mode == .pen {
-                    Picker("Screen", selection: $settings.displayUUID) {
-                        ForEach(displays) { Text($0.name).tag($0.id) }
-                        Text("All Displays").tag(Settings.allDisplays)
-                    }
-                    Toggle("Force proportions", isOn: $settings.forceProportions)
-                        .help("Uses only part of the tablet so circles stay round.")
-                } else {
-                    Slider(value: $settings.mouseSpeed, in: 0.25...4) {
-                        Text("Speed")
-                    } minimumValueLabel: { Text("Slow") } maximumValueLabel: { Text("Fast") }
-                }
+            Section("Tablet") {
                 Toggle("Left-handed (rotate tablet 180°)", isOn: $settings.leftHanded)
-                Slider(value: $settings.smoothing, in: 0...0.8) {
-                    Text("Smoothing")
-                } minimumValueLabel: { Text("Off") } maximumValueLabel: { Text("Max") }
-            }
-
-            Section("Pen") {
-                Slider(value: $settings.tipThreshold, in: 0...0.4) {
-                    Text("Tip feel")
-                } minimumValueLabel: { Text("Soft") } maximumValueLabel: { Text("Firm") }
-                Slider(value: curveBinding, in: -1...1) {
-                    Text("Pressure curve")
-                } minimumValueLabel: { Text("Soft") } maximumValueLabel: { Text("Firm") }
-            }
-
-            Section("Side Switch") {
-                Picker("Upper button", selection: $settings.upperButton) {
-                    ForEach(ButtonAction.allCases) { Text($0.title).tag($0) }
-                }
-                Picker("Lower button", selection: $settings.lowerButton) {
-                    ForEach(ButtonAction.allCases) { Text($0.title).tag($0) }
-                }
             }
 
             if state.hasPad {
@@ -131,7 +107,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section("General") {
+            Section {
                 Toggle("Open at login", isOn: Binding(
                     get: { openAtLogin },
                     set: { LoginItem.set($0); openAtLogin = LoginItem.isEnabled }))
@@ -152,11 +128,93 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
-            displays = Displays.all()
+    }
+
+    private var penTab: some View {
+        Form {
+            Section("Tracking") {
+                Picker("Mode", selection: $settings.mode) {
+                    ForEach(TrackingMode.allCases) { Text($0.title).tag($0) }
+                }
+                if settings.mode == .pen {
+                    Picker("Screen", selection: $settings.displayUUID) {
+                        ForEach(displays) { Text($0.name).tag($0.id) }
+                        Text("All Displays").tag(Settings.allDisplays)
+                    }
+                    Toggle("Force proportions", isOn: $settings.forceProportions)
+                        .help("Uses only part of the tablet so circles stay round.")
+                    Slider(value: $settings.smoothing, in: 0...0.8) {
+                        Text("Smoothing")
+                    } minimumValueLabel: { Text("Off") } maximumValueLabel: { Text("Max") }
+                }
+            }
+
+            Section("Pressure") {
+                LabeledContent("Current pressure") {
+                    PressureBar(value: state.pressure, threshold: settings.tipThreshold)
+                }
+                Slider(value: $settings.tipThreshold, in: 0...0.4) {
+                    Text("Tip feel")
+                } minimumValueLabel: { Text("Soft") } maximumValueLabel: { Text("Firm") }
+                Slider(value: curveBinding, in: -1...1) {
+                    Text("Pressure curve")
+                } minimumValueLabel: { Text("Soft") } maximumValueLabel: { Text("Firm") }
+            }
+
+            Section("Side Switch") {
+                Picker("Upper button", selection: $settings.upperButton) {
+                    ForEach(ButtonAction.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Lower button", selection: $settings.lowerButton) {
+                    ForEach(ButtonAction.allCases) { Text($0.title).tag($0) }
+                }
+            }
         }
-        .onAppear { openAtLogin = LoginItem.isEnabled }
+        .formStyle(.grouped)
+    }
+
+    private var mouseTab: some View {
+        Form {
+            Section("Tracking") {
+                Slider(value: $settings.mouseSpeed, in: 0.25...4) {
+                    Text("Speed")
+                } minimumValueLabel: { Text("Slow") } maximumValueLabel: { Text("Fast") }
+                .help("Also sets the pen speed in relative mode.")
+            }
+
+            Section("Lift-off height") {
+                if state.supportsMouseLiftOff {
+                    Toggle("Stop tracking when lifted", isOn: $settings.mouseLiftOffEnabled)
+                    if settings.mouseLiftOffEnabled {
+                        Slider(value: $settings.mouseLiftOffHeight, in: 1...63, step: 1) {
+                            VStack(alignment: .leading) {
+                                Text("Cutoff")
+                                Text("\(Int(settings.mouseLiftOffHeight)) sensor counts")
+                                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                            }
+                        } minimumValueLabel: { Text("Lower") } maximumValueLabel: { Text("Higher") }
+                        .accessibilityValue("\(Int(settings.mouseLiftOffHeight)) sensor counts")
+
+                        if let rest = settings.mouseRestingDistance {
+                            LabeledContent("Current height") {
+                                if let distance = state.mouseDistance {
+                                    Text("\(abs(distance - rest)) sensor counts").monospacedDigit()
+                                } else {
+                                    Text("Mouse out of range").foregroundStyle(.secondary)
+                                }
+                            }
+                            Button("Recalibrate") { settings.mouseRestingDistance = nil }
+                        } else {
+                            Text("Rest the Graphire mouse flat on the tablet and left-click once to set its resting height.")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
+                    Text("Connect a Graphire ET-0405-U to adjust lift-off height.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 }

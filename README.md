@@ -15,7 +15,7 @@ Wacom's last drivers for these tablets are Intel-only. On Apple Silicon Macs the
 - **Pressure curve:** soft, linear or firm.
 - **Side switch:** assign the upper and lower halves to right click, double click, middle click, left click, or disabled.
 - **Left-handed mode** (tablet rotated 180°) and **jitter smoothing**.
-- **Graphire mouse (puck):** buttons and scroll wheel.
+- **Graphire mouse (puck):** buttons, scroll wheel and adjustable pointer speed. The original ET-0405-U also supports an optional lift-off height for repositioning the mouse.
 - **Graphire4 tablet buttons and wheel:** assign each button to back, forward, undo, redo or a click; the wheel scrolls or zooms.
 - Menu-bar icon, **open at login**, and recovers after sleep and when the tablet is unplugged and plugged back in.
 
@@ -69,12 +69,16 @@ cd graphire-tablet
 
 Click the **pencil icon** in the menu bar:
 
-- **Settings…:** mode, screen, proportions, smoothing, tip feel, pressure curve, side switch, open at login.
+- **Settings…** has three tabs. **General** shows the connection and tablet-wide settings. **Pen** controls screen mapping, pressure and side switches. **Mouse** controls speed and lift-off height. Mouse speed also applies when the pen uses relative mode.
 - **Open at Login:** on by default after first launch.
 - The menu warns you if the Wacom driver is still running.
 - Opening the app again (Finder, Spotlight or Launchpad) also opens Settings.
 
 Hover the pen to move the pointer, and touch the tablet to click. Pressure is sent only while the tip is down.
+
+### Adjust mouse lift-off on the ET-0405-U
+
+In **Settings → Mouse**, enable lift-off, rest the cordless mouse flat on the tablet and left-click once to calibrate. Lift the mouse and move it sideways, then set it down. Tracking resumes at the current pointer position. Lower the height to stop tracking sooner, or raise it to allow more movement above the surface. The slider uses the tablet’s sensor units. You can recalibrate at any time. With lift-off disabled (the default), the mouse tracks throughout its hardware detection range.
 
 ## Disabling the Wacom driver
 

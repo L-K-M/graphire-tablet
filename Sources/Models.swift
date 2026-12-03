@@ -15,6 +15,9 @@ struct TabletModel {
     /// Verified on real hardware.
     let tested: Bool
 
+    /// The original USB Graphire reports puck distance in the low six bits of byte 7.
+    var supportsMouseLiftOff: Bool { productID == 0x10 }
+
     static let vendorID = 0x056A
 
     static let all: [TabletModel] = [

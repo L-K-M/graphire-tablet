@@ -14,6 +14,8 @@ final class TabletState: ObservableObject {
     @Published var modelName: String = ""
     @Published var modelTested = true
     @Published var hasPad = false
+    @Published var supportsMouseLiftOff = false
+    @Published var mouseDistance: Int?
 }
 
 /// User-space driver for Wacom tablets using the Graphire protocol (see `TabletModel.all`).
@@ -26,6 +28,7 @@ final class TabletState: ObservableObject {
 ///       d[2..3] X (LE, 0...10206), d[4..5] Y (LE, 0...7422)
 ///       pen:   pressure = d[6] | (d[7] & 3) << 8  (0...511)
 ///       mouse: wheel = -(Int8)d[6]  (Graphire4: (d[7] & 4) - (d[7] & 3))
+///       ET-0405-U mouse: distance = d[7] & 0x3f, in sensor counts
 ///   - Graphire4 pad, in every report: d[7] bit6 "back" button, bit7 "forward" button,
 ///       bits3-5 signed wheel delta.
 final class TabletDriver {
@@ -50,6 +53,7 @@ final class TabletDriver {
     private var tool: Tool = .pen
     private var cursor = CGPoint.zero
     private var lastRaw: CGPoint?
+    private var mouseLifted = false
     private var smoothed: CGPoint?
     private var rawPoint = CGPoint.zero
     private var pressure = 0.0
@@ -130,6 +134,7 @@ final class TabletDriver {
         state.modelName = "Wacom " + model.name
         state.modelTested = model.tested
         state.hasPad = model.hasPad
+        state.supportsMouseLiftOff = model.supportsMouseLiftOff
         state.connection = .connected
         setTabletMode()
     }
@@ -140,6 +145,7 @@ final class TabletDriver {
         device = nil
         state.modelName = ""
         state.hasPad = false
+        state.supportsMouseLiftOff = false
         state.connection = .searching
     }
 
@@ -240,8 +246,13 @@ final class TabletDriver {
         pressure = 0
         buttonMask = 0
 
-        let point = relativePoint(raw)
-        if point != cursor { postMotion(to: point) }
+        if model.supportsMouseLiftOff {
+            updateMouseLift(distance: Int(d[7] & 0x3f), leftPressed: left && !tipDown)
+        }
+        if !mouseLifted {
+            let point = relativePoint(raw)
+            if point != cursor { postMotion(to: point) }
+        }
         if left != tipDown { tipDown = left; postLeft(down: left) }
         if right != rightDown {
             rightDown = right
@@ -254,6 +265,29 @@ final class TabletDriver {
         if wheel != 0 {
             CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1,
                     wheel1: Int32(wheel), wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+        }
+    }
+
+    private func updateMouseLift(distance: Int, leftPressed: Bool) {
+        if state.mouseDistance != distance { state.mouseDistance = distance }
+        if settings.mouseLiftOffEnabled && settings.mouseRestingDistance == nil && leftPressed {
+            settings.mouseRestingDistance = distance
+        }
+
+        let wasLifted = mouseLifted
+        if settings.mouseLiftOffEnabled, let rest = settings.mouseRestingDistance {
+            // Some pucks report distance on an inverted scale. Use the change from rest.
+            let height = abs(distance - rest)
+            let cutoff = Int(settings.mouseLiftOffHeight)
+            // Require a small return towards the surface before resuming near the cutoff.
+            mouseLifted = wasLifted ? height > max(0, cutoff - 2) : height >= cutoff
+        } else {
+            mouseLifted = false
+        }
+        if wasLifted != mouseLifted {
+            // Ignore sideways movement in the air, including the first sample on landing.
+            lastRaw = nil
+            if !mouseLifted { cursor = CGEvent(source: nil)?.location ?? cursor }
         }
     }
 
@@ -332,6 +366,8 @@ final class TabletDriver {
         buttonMask = 0
         if tool != .mouse { postProximity(enter: false) }
         inProximity = false
+        mouseLifted = false
+        if state.mouseDistance != nil { state.mouseDistance = nil }
         state.tool = "—"
         state.pressure = 0
     }

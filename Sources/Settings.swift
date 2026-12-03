@@ -70,6 +70,11 @@ final class Settings: ObservableObject {
     @Published var upperButton: ButtonAction { didSet { d.set(upperButton.rawValue, forKey: "upperButton") } }
     /// Speed multiplier for mouse mode and the Graphire mouse.
     @Published var mouseSpeed: Double { didSet { d.set(mouseSpeed, forKey: "mouseSpeed") } }
+    @Published var mouseLiftOffEnabled: Bool { didSet { d.set(mouseLiftOffEnabled, forKey: "mouseLiftOffEnabled") } }
+    /// Distance from the resting reading, in sensor counts.
+    @Published var mouseLiftOffHeight: Double { didSet { d.set(mouseLiftOffHeight, forKey: "mouseLiftOffHeight") } }
+    /// Set by a left click with the puck resting on the tablet.
+    @Published var mouseRestingDistance: Int? { didSet { d.set(mouseRestingDistance, forKey: "mouseRestingDistance") } }
     /// 0 = raw, up to 0.8 = heavy smoothing of pen jitter.
     @Published var smoothing: Double { didSet { d.set(smoothing, forKey: "smoothing") } }
     @Published var padBackButton: PadAction { didSet { d.set(padBackButton.rawValue, forKey: "padBackButton") } }
@@ -86,6 +91,8 @@ final class Settings: ObservableObject {
             "lowerButton": ButtonAction.rightClick.rawValue,
             "upperButton": ButtonAction.doubleClick.rawValue,
             "mouseSpeed": 1.0,
+            "mouseLiftOffEnabled": false,
+            "mouseLiftOffHeight": 6.0,
             "smoothing": 0.25,
         ])
         mode = TrackingMode(rawValue: d.string(forKey: "mode") ?? "") ?? .pen
@@ -98,6 +105,11 @@ final class Settings: ObservableObject {
         lowerButton = ButtonAction(rawValue: d.string(forKey: "lowerButton") ?? "") ?? .rightClick
         upperButton = ButtonAction(rawValue: d.string(forKey: "upperButton") ?? "") ?? .doubleClick
         mouseSpeed = d.double(forKey: "mouseSpeed")
+        mouseLiftOffEnabled = d.bool(forKey: "mouseLiftOffEnabled")
+        mouseLiftOffHeight = min(63, max(1, d.double(forKey: "mouseLiftOffHeight")))
+        mouseRestingDistance = (d.object(forKey: "mouseRestingDistance") as? Int).flatMap {
+            (0...63).contains($0) ? $0 : nil
+        }
         smoothing = d.double(forKey: "smoothing")
         padBackButton = PadAction(rawValue: d.string(forKey: "padBackButton") ?? "") ?? .back
         padForwardButton = PadAction(rawValue: d.string(forKey: "padForwardButton") ?? "") ?? .forward
@@ -115,6 +127,9 @@ final class Settings: ObservableObject {
         lowerButton = .rightClick
         upperButton = .doubleClick
         mouseSpeed = 1.0
+        mouseLiftOffEnabled = false
+        mouseLiftOffHeight = 6
+        mouseRestingDistance = nil
         smoothing = 0.25
         padBackButton = .back
         padForwardButton = .forward
