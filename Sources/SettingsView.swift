@@ -85,6 +85,8 @@ private struct SettingWithInfo<Control: View>: View {
 }
 
 struct SettingsView: View {
+    static let preferredSize = CGSize(width: 540, height: 640)
+
     private enum Tab: String, CaseIterable {
         case general = "General"
         case pen = "Pen"
@@ -95,6 +97,8 @@ struct SettingsView: View {
     @ObservedObject var settings = Settings.shared
     @ObservedObject var state = TabletState.shared
     @ObservedObject private var calibration = MouseCalibration.shared
+    @ObservedObject private var jitterCalibration = MouseJitterCalibration.shared
+    @State private var showingJitterCalibration = false
     @State private var displays = Displays.all()
     @State private var openAtLogin = LoginItem.isEnabled
 
@@ -141,7 +145,8 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
         }
-        .frame(width: 500, height: 560)
+        .frame(minWidth: 440, idealWidth: Self.preferredSize.width, maxWidth: .infinity,
+               minHeight: 280, idealHeight: Self.preferredSize.height, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             displays = Displays.all()
@@ -188,7 +193,11 @@ struct SettingsView: View {
                     set: { LoginItem.set($0); openAtLogin = LoginItem.isEnabled }))
                 HStack {
                     Spacer()
-                    Button("Restore Defaults") { settings.resetToDefaults() }
+                    Button("Restore Defaults") {
+                        calibration.cancel()
+                        jitterCalibration.cancel()
+                        settings.resetToDefaults()
+                    }
                 }
             }
 
@@ -266,6 +275,21 @@ struct SettingsView: View {
                         Text("Speed")
                     } minimumValueLabel: { Text("Slow") } maximumValueLabel: { Text("Fast") }
                 }
+                SettingWithInfo("Jitter reduction", "Reduce pointer movement while the mouse is resting. Choose a lower level for finer movements, or Off to track every movement.") {
+                    HStack {
+                        Picker("Jitter reduction", selection: $settings.mouseJitterThreshold) {
+                            ForEach(PuckMotion.jitterLevels, id: \.self) { level in
+                                Text(level == 0 ? "Off" : "\(level)").tag(level)
+                            }
+                        }
+                        .fixedSize()
+                        .disabled(jitterCalibration.secondsRemaining != nil)
+                        Button("Calibrate…") { showingJitterCalibration = true }
+                            .accessibilityLabel("Calibrate jitter reduction")
+                            .disabled(state.connection != .connected || calibration.secondsRemaining != nil)
+                            .popover(isPresented: $showingJitterCalibration) { jitterCalibrationPopover }
+                    }
+                }
             }
 
             Section("Scroll wheel") {
@@ -276,78 +300,110 @@ struct SettingsView: View {
                         }
                     }
                 }
+                Picker("Wheel click", selection: $settings.mouseWheelButton) {
+                    ForEach(ButtonAction.allCases) { Text($0.title).tag($0) }
+                }
                 Toggle("Reverse scroll direction", isOn: $settings.mouseScrollReversed)
             }
 
             Section {
                 if state.supportsMouseLiftOff {
                     Toggle("Stop tracking when lifted", isOn: $settings.mouseLiftOffEnabled)
-                    if settings.mouseLiftOffEnabled {
-                        SettingWithInfo("Lift-off height", "Lower this to reposition the mouse with a smaller lift. Raise it if the pointer stops moving while the mouse is still flat on the tablet.",
-                                        detail: "\(Int(settings.mouseLiftOffHeight)) / 63") {
-                            Slider(value: liftOffHeight, in: 1...63) {
-                                Text("Lift-off height")
-                            } minimumValueLabel: { Text("Lower") } maximumValueLabel: { Text("Higher") }
-                            .accessibilityValue("\(Int(settings.mouseLiftOffHeight)) out of 63")
-                            .disabled(calibration.secondsRemaining != nil)
-                        }
-
-                        if calibration.secondsRemaining == nil, let rest = settings.mouseRestingDistance {
-                            LabeledContent("Height above tablet") {
-                                if let distance = state.mouseDistance {
-                                    let height = abs(distance - rest)
-                                    Text("\(height) / 63")
-                                        .monospacedDigit()
-                                        .accessibilityLabel("\(height) out of 63")
-                                } else {
-                                    Text("Mouse out of range").foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
+                    if settings.mouseLiftOffEnabled { liftOffControls }
                 } else {
                     Text("Connect a Graphire ET-0405-U to adjust lift-off height.")
                         .foregroundStyle(.secondary)
                 }
             } header: {
                 Text("Lift-off")
-            } footer: {
-                if state.supportsMouseLiftOff && settings.mouseLiftOffEnabled {
-                    Text("Height is relative to the tablet surface. Zero is the calibrated resting position.")
-                }
-            }
-
-            if state.supportsMouseLiftOff && settings.mouseLiftOffEnabled {
-                Section {
-                    Text("Keep the mouse flat and sweep it over the whole tablet for 10 seconds.")
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let seconds = calibration.secondsRemaining {
-                        LabeledContent("Time remaining", value: "\(seconds) s")
-                            .monospacedDigit()
-                        if let peak = calibration.peakHeight {
-                            LabeledContent("Highest reading") {
-                                Text("\(peak) / 63")
-                                    .monospacedDigit()
-                                    .accessibilityLabel("\(peak) out of 63")
-                            }
-                        }
-                        Button("Cancel") { calibration.cancel() }
-                    } else {
-                        Button(settings.mouseRestingDistance == nil ? "Calibrate" : "Recalibrate") {
-                            calibration.start()
-                        }
-                        if let message = calibration.message {
-                            Text(message).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                } header: {
-                    Text("Calibration")
-                } footer: {
-                    Text("Calibration sets lift-off height one step above the highest reading.")
-                }
             }
         }
         .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private var liftOffControls: some View {
+        SettingWithInfo("Lift-off height", "Zero is the calibrated resting height. Lower this setting to stop tracking with a smaller lift, or raise it if tracking stops while the mouse is flat.",
+                        detail: "\(Int(settings.mouseLiftOffHeight)) / 63") {
+            Slider(value: liftOffHeight, in: 1...63) {
+                Text("Lift-off height")
+            } minimumValueLabel: { Text("Lower") } maximumValueLabel: { Text("Higher") }
+            .accessibilityValue("\(Int(settings.mouseLiftOffHeight)) out of 63")
+            .disabled(calibration.secondsRemaining != nil)
+        }
+
+        if let seconds = calibration.secondsRemaining {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text("Calibrating · \(seconds) s left").monospacedDigit()
+                    Text("Keep the mouse flat and sweep the whole tablet.").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let peak = calibration.peakHeight {
+                    Text("Highest reading \(peak) / 63").foregroundStyle(.secondary).monospacedDigit()
+                }
+                Button("Cancel") { calibration.cancel() }
+            }
+        } else {
+            if let rest = settings.mouseRestingDistance {
+                LabeledContent("Height above tablet") {
+                    if let distance = state.mouseDistance {
+                        let height = abs(distance - rest)
+                        Text("\(height) / 63")
+                            .monospacedDigit()
+                            .accessibilityLabel("\(height) out of 63")
+                    } else {
+                        Text("Mouse out of range").foregroundStyle(.secondary)
+                    }
+                }
+            }
+            HStack {
+                Text("For lift-off calibration, sweep the whole tablet with the mouse flat for 10 seconds.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button(settings.mouseRestingDistance == nil ? "Calibrate" : "Recalibrate") {
+                    calibration.start()
+                }
+                .disabled(jitterCalibration.secondsRemaining != nil)
+                .help("Sets lift-off height one step above the highest reading during the sweep.")
+            }
+            if let message = calibration.message {
+                Text(message).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var jitterCalibrationPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Calibrate jitter reduction").font(.headline)
+            Text("Press Start, then let go of the mouse. After \(MouseJitterCalibration.settlingSeconds) seconds, calibration measures how much the mouse moves at rest for \(MouseJitterCalibration.samplingSeconds) seconds.")
+                .fixedSize(horizontal: false, vertical: true)
+            if let seconds = jitterCalibration.secondsRemaining {
+                HStack {
+                    Text("\(seconds) s remaining").monospacedDigit()
+                    Spacer()
+                    Button("Cancel") { jitterCalibration.cancel() }
+                }
+            } else {
+                if let message = jitterCalibration.message {
+                    Text(message).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    Spacer()
+                    Button("Close") { showingJitterCalibration = false }
+                    Button("Start") { jitterCalibration.start() }
+                        .disabled(state.connection != .connected || calibration.secondsRemaining != nil)
+                }
+            }
+        }
+        .padding()
+        .frame(width: 300)
+        .onExitCommand { showingJitterCalibration = false }
+        .onDisappear {
+            if jitterCalibration.secondsRemaining != nil { jitterCalibration.cancel() }
+        }
     }
 }

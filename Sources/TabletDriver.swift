@@ -39,6 +39,7 @@ final class TabletDriver {
 
     private let settings = Settings.shared
     private let calibration = MouseCalibration.shared
+    private let jitterCalibration = MouseJitterCalibration.shared
     private let state = TabletState.shared
     private let source = CGEventSource(stateID: .hidSystemState)
     private var manager: IOHIDManager?
@@ -62,12 +63,13 @@ final class TabletDriver {
     private var buttonMask: Int64 = 0
 
     // Button state
-    private var tipDown = false          // pen tip or mouse left button
+    private var tipDown = false          // pen tip or logical mouse left button
     private var buttonLeftDown = false   // side switch mapped to Left Click
     private var rightDown = false
     private var middleDown = false
     private var lowerHeld = false
     private var upperHeld = false
+    private var heldWheelAction: ButtonAction?
 
     // Click counting (double-click detection)
     private var clickCount: Int64 = 1
@@ -126,6 +128,7 @@ final class TabletDriver {
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.calibration.interrupted()
+                self?.jitterCalibration.interrupted()
             })
         observers.append(nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                         object: nil, queue: .main) { [weak self] _ in self?.mappingRect = nil })
@@ -161,6 +164,7 @@ final class TabletDriver {
     private func removed(_ dev: IOHIDDevice) {
         Log.write("tablet removed")
         calibration.interrupted()
+        jitterCalibration.interrupted()
         if inProximity { leaveProximity() }
         device = nil
         state.modelName = ""
@@ -257,9 +261,6 @@ final class TabletDriver {
     }
 
     private func processMouse(_ d: [UInt8], _ raw: CGPoint) {
-        let left = d[1] & 0x01 != 0
-        let right = d[1] & 0x02 != 0
-        let middle = (d[1] >> 5) & 3 == 2 && d[1] & 0x04 != 0
         let wheel = model.hasPad
             ? (Int(d[7] & 0x04) - Int(d[7] & 0x03)).signum()
             : -Int(Int8(bitPattern: d[6]))
@@ -274,13 +275,38 @@ final class TabletDriver {
         // The physical mouse or trackpad can move the system pointer between puck reports.
         // Start both movement and button events at its current location.
         cursor = CGEvent(source: nil)?.location ?? cursor
-        if !mouseLifted {
-            let delta = puckMotion.delta(for: raw, resolution: model.resolution, scale: relativeSpeed)
+        if mouseLifted {
+            jitterCalibration.interrupted()
+        } else {
+            jitterCalibration.record(point: raw, resolution: model.resolution)
+            let delta = puckMotion.delta(for: raw, resolution: model.resolution, scale: relativeSpeed,
+                                         jitterLevel: settings.mouseJitterThreshold)
             if delta != .zero {
                 let point = relativeDestination(dx: delta.dx, dy: delta.dy)
                 if point != cursor { postMotion(to: point) }
             }
         }
+        processMouseButtons(d[1])
+        if wheel != 0 {
+            let lines = wheel * settings.mouseScrollLines * (settings.mouseScrollReversed ? -1 : 1)
+            let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1,
+                                wheel1: Int32(lines), wheel2: 0, wheel3: 0)
+            event?.location = cursor
+            event?.post(tap: .cghidEventTap)
+        }
+    }
+
+    private func processMouseButtons(_ flags: UInt8) {
+        let wheelPressed = (flags >> 5) & 3 == 2 && flags & 0x04 != 0
+        let newPress = wheelPressed && heldWheelAction == nil
+        // Release the same action even if its preference changes while the wheel is held.
+        if newPress { heldWheelAction = settings.mouseWheelButton }
+        if !wheelPressed { heldWheelAction = nil }
+
+        // Both physical buttons can hold the same logical button.
+        let left = flags & 0x01 != 0 || heldWheelAction == .leftClick
+        let right = flags & 0x02 != 0 || heldWheelAction == .rightClick
+        let middle = heldWheelAction == .middleClick
         if left != tipDown { tipDown = left; postLeft(down: left) }
         if right != rightDown {
             rightDown = right
@@ -290,13 +316,7 @@ final class TabletDriver {
             middleDown = middle
             post(middle ? .otherMouseDown : .otherMouseUp, button: .center, clickState: 1)
         }
-        if wheel != 0 {
-            let lines = wheel * settings.mouseScrollLines * (settings.mouseScrollReversed ? -1 : 1)
-            let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1,
-                                wheel1: Int32(lines), wheel2: 0, wheel3: 0)
-            event?.location = cursor
-            event?.post(tap: .cghidEventTap)
-        }
+        if newPress && heldWheelAction == .doubleClick && !leftIsDown { postDoubleClick() }
     }
 
     private func updateMouseLift(distance: Int) {
@@ -385,8 +405,12 @@ final class TabletDriver {
     }
 
     private func leaveProximity() {
-        if tool == .mouse { calibration.interrupted() }
-        if tool == .mouse { cursor = CGEvent(source: nil)?.location ?? cursor }
+        if tool == .mouse {
+            calibration.interrupted()
+            jitterCalibration.interrupted()
+            heldWheelAction = nil
+            cursor = CGEvent(source: nil)?.location ?? cursor
+        }
         if tipDown { tipDown = false; if !buttonLeftDown { postLeft(down: false) } }
         if buttonLeftDown { buttonLeftDown = false; postLeft(down: false) }
         if rightDown { rightDown = false; post(.rightMouseUp, button: .right, clickState: 1) }
@@ -441,14 +465,18 @@ final class TabletDriver {
             if !tipDown { postLeft(down: pressed) }
         case .doubleClick:
             guard pressed, !leftIsDown else { return }
-            post(.leftMouseDown, button: .left, clickState: 1)
-            post(.leftMouseUp, button: .left, clickState: 1)
-            post(.leftMouseDown, button: .left, clickState: 2)
-            post(.leftMouseUp, button: .left, clickState: 2)
-            clickCount = 2
-            lastClickTime = ProcessInfo.processInfo.systemUptime
-            lastClickPoint = cursor
+            postDoubleClick()
         }
+    }
+
+    private func postDoubleClick() {
+        for n: Int64 in [1, 2] {
+            post(.leftMouseDown, button: .left, clickState: n)
+            post(.leftMouseUp, button: .left, clickState: n)
+        }
+        clickCount = 2
+        lastClickTime = ProcessInfo.processInfo.systemUptime
+        lastClickPoint = cursor
     }
 
     private func postLeft(down: Bool) {

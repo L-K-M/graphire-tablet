@@ -1,6 +1,6 @@
 import Foundation
 
-// swiftc Sources/{MouseCalibration,Settings,Displays}.swift Tests/MouseCalibrationTests.swift -o /tmp/test-calibration && /tmp/test-calibration
+// swiftc Sources/{MouseCalibration,MouseJitterCalibration,PuckMotion,Settings,Displays}.swift Tests/MouseCalibrationTests.swift -o /tmp/test-calibration && /tmp/test-calibration
 @main
 enum MouseCalibrationTests {
     static func main() {
@@ -57,6 +57,70 @@ enum MouseCalibrationTests {
         calibration.cancel()
         finishSweep()
         precondition(saves.count == 2, "An unsuccessful sweep must keep the previous calibration")
+        checkJitterCalibration()
         print("Mouse calibration checks passed")
+    }
+
+    static func checkJitterCalibration() {
+        var time = 0.0
+        var saves = [Int]()
+        let calibration = MouseJitterCalibration(now: { time }) { saves.append($0) }
+        func report(x: Int = 0, y: Int = 0, resolution: Double = 80) {
+            calibration.record(point: CGPoint(x: x, y: y), resolution: resolution)
+        }
+        func startSampling() {
+            calibration.start()
+            report(x: 5000) // Ignore travel while letting go of the puck.
+            time += 2
+        }
+        func finish() {
+            time += 4
+            calibration.updateTime()
+            precondition(calibration.secondsRemaining == nil)
+        }
+        startSampling()
+        report(x: 95, y: 300)
+        time += 1
+        report(x: 100, y: 313)
+        time += 3
+        report(y: 1000) // A packet arriving at the deadline cannot change the measured spread.
+        precondition(saves == [4], "A 13-unit spread needs level 4 at 80 units/mm")
+
+        startSampling()
+        report()
+        time += 2
+        report()
+        finish()
+        precondition(saves == [4, 0], "Identical readings should select Off")
+
+        startSampling()
+        report(resolution: 40)
+        time += 1
+        report(x: 16, resolution: 40)
+        finish()
+        precondition(saves == [4, 0, 8], "The largest supported spread should fit exactly")
+
+        startSampling()
+        report()
+        time += 2
+        report(x: 33)
+        finish() // Outside the supported range; likely moved during the measurement.
+        startSampling()
+        finish() // No samples.
+        startSampling()
+        report()
+        time += 0.1
+        report(x: 1)
+        finish() // Too little time between samples.
+        startSampling()
+        report()
+        time += 2
+        report(x: 2)
+        calibration.interrupted()
+        finish()
+        startSampling()
+        calibration.cancel()
+        finish()
+        precondition(saves == [4, 0, 8], "Failed or cancelled measurements must keep the current level")
     }
 }

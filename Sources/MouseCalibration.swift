@@ -1,6 +1,33 @@
 import Combine
 import Foundation
 
+/// Drives the settings countdowns even when the mouse sends no reports.
+final class CalibrationCountdown {
+    private let now: () -> TimeInterval
+    private var deadline: TimeInterval?
+    private var timer: Timer?
+
+    init(now: @escaping () -> TimeInterval) { self.now = now }
+
+    var remaining: TimeInterval? { deadline.map { $0 - now() } }
+
+    func start(seconds: Int, tick: @escaping () -> Void) {
+        stop()
+        deadline = now() + Double(seconds)
+        let timer = Timer(timeInterval: 0.2, repeats: true) { _ in tick() }
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        deadline = nil
+    }
+
+    deinit { stop() }
+}
+
 /// A ten-second surface sweep of the original Graphire mouse. Called on the main run loop.
 final class MouseCalibration: ObservableObject {
     static let shared = MouseCalibration { rest, cutoff in
@@ -14,31 +41,26 @@ final class MouseCalibration: ObservableObject {
     @Published private(set) var peakHeight: Int?
     @Published private(set) var message: String?
 
-    private let now: () -> TimeInterval
+    private let countdown: CalibrationCountdown
     private let save: (Int, Int) -> Void
-    private var deadline: TimeInterval?
-    private var timer: Timer?
     private var first: (distance: Int, point: CGPoint)?
     private var moved = false
 
     init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          save: @escaping (Int, Int) -> Void) {
-        self.now = now
+        countdown = CalibrationCountdown(now: now)
         self.save = save
     }
 
     func start() {
         cancel()
-        deadline = now() + 10
         secondsRemaining = 10
-        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.updateTime() }
-        self.timer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        countdown.start(seconds: 10) { [weak self] in self?.updateTime() }
     }
 
     func record(distance: Int, point: CGPoint) {
-        guard let deadline else { return }
-        guard now() < deadline else { updateTime(); return }
+        guard let remaining = countdown.remaining else { return }
+        guard remaining > 0 else { updateTime(); return }
         guard let first else {
             first = (distance, point)
             peakHeight = 0
@@ -53,8 +75,8 @@ final class MouseCalibration: ObservableObject {
     }
 
     func updateTime() {
-        guard let deadline else { return }
-        let remaining = Int(ceil(deadline - now()))
+        guard let time = countdown.remaining else { return }
+        let remaining = Int(ceil(time))
         if remaining > 0 {
             if secondsRemaining != remaining { secondsRemaining = remaining }
             return
@@ -76,13 +98,11 @@ final class MouseCalibration: ObservableObject {
     func cancel() { finish(nil) }
 
     func interrupted() {
-        if deadline != nil { finish("Calibration interrupted. Keep the mouse on the tablet and try again.") }
+        if secondsRemaining != nil { finish("Calibration interrupted. Keep the mouse on the tablet and try again.") }
     }
 
     private func finish(_ result: String?) {
-        timer?.invalidate()
-        timer = nil
-        deadline = nil
+        countdown.stop()
         first = nil
         moved = false
         secondsRemaining = nil
