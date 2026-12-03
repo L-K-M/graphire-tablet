@@ -268,6 +268,17 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Scroll wheel") {
+                SettingWithInfo("Lines per notch", "Choose how far one notch of the cordless mouse wheel scrolls. Apps can interpret a line differently.") {
+                    Picker("Lines per notch", selection: $settings.mouseScrollLines) {
+                        ForEach(Settings.mouseScrollLineRange, id: \.self) { lines in
+                            Text("\(lines)").tag(lines)
+                        }
+                    }
+                }
+                Toggle("Reverse scroll direction", isOn: $settings.mouseScrollReversed)
+            }
+
             Section {
                 if state.supportsMouseLiftOff {
                     Toggle("Stop tracking when lifted", isOn: $settings.mouseLiftOffEnabled)

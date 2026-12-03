@@ -291,8 +291,9 @@ final class TabletDriver {
             post(middle ? .otherMouseDown : .otherMouseUp, button: .center, clickState: 1)
         }
         if wheel != 0 {
+            let lines = wheel * settings.mouseScrollLines * (settings.mouseScrollReversed ? -1 : 1)
             let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1,
-                                wheel1: Int32(wheel), wheel2: 0, wheel3: 0)
+                                wheel1: Int32(lines), wheel2: 0, wheel3: 0)
             event?.location = cursor
             event?.post(tap: .cghidEventTap)
         }

@@ -55,6 +55,7 @@ enum PadWheelAction: String, CaseIterable, Identifiable {
 final class Settings: ObservableObject {
     static let shared = Settings()
     static let allDisplays = "all"
+    static let mouseScrollLineRange = 1...10
     private let d = UserDefaults.standard
 
     @Published var mode: TrackingMode { didSet { d.set(mode.rawValue, forKey: "mode") } }
@@ -70,6 +71,8 @@ final class Settings: ObservableObject {
     @Published var upperButton: ButtonAction { didSet { d.set(upperButton.rawValue, forKey: "upperButton") } }
     /// Speed multiplier for mouse mode and the Graphire mouse.
     @Published var mouseSpeed: Double { didSet { d.set(mouseSpeed, forKey: "mouseSpeed") } }
+    @Published var mouseScrollLines: Int { didSet { d.set(mouseScrollLines, forKey: "mouseScrollLines") } }
+    @Published var mouseScrollReversed: Bool { didSet { d.set(mouseScrollReversed, forKey: "mouseScrollReversed") } }
     @Published var mouseLiftOffEnabled: Bool { didSet { d.set(mouseLiftOffEnabled, forKey: "mouseLiftOffEnabled") } }
     /// Distance from the resting reading, in sensor counts.
     @Published var mouseLiftOffHeight: Double { didSet { d.set(mouseLiftOffHeight, forKey: "mouseLiftOffHeight") } }
@@ -93,6 +96,8 @@ final class Settings: ObservableObject {
             "lowerButton": ButtonAction.rightClick.rawValue,
             "upperButton": ButtonAction.doubleClick.rawValue,
             "mouseSpeed": 1.0,
+            "mouseScrollLines": 1,
+            "mouseScrollReversed": false,
             "mouseLiftOffEnabled": false,
             "mouseLiftOffHeight": 6.0,
             "smoothing": 0.25,
@@ -107,6 +112,9 @@ final class Settings: ObservableObject {
         lowerButton = ButtonAction(rawValue: d.string(forKey: "lowerButton") ?? "") ?? .rightClick
         upperButton = ButtonAction(rawValue: d.string(forKey: "upperButton") ?? "") ?? .doubleClick
         mouseSpeed = d.double(forKey: "mouseSpeed")
+        let lines = d.integer(forKey: "mouseScrollLines")
+        mouseScrollLines = min(Self.mouseScrollLineRange.upperBound, max(Self.mouseScrollLineRange.lowerBound, lines))
+        mouseScrollReversed = d.bool(forKey: "mouseScrollReversed")
         mouseLiftOffEnabled = d.bool(forKey: "mouseLiftOffEnabled")
         mouseLiftOffHeight = min(63, max(1, d.double(forKey: "mouseLiftOffHeight")))
         mouseRestingDistance = (d.object(forKey: "mouseRestingDistance") as? Int).flatMap {
@@ -132,6 +140,8 @@ final class Settings: ObservableObject {
         lowerButton = .rightClick
         upperButton = .doubleClick
         mouseSpeed = 1.0
+        mouseScrollLines = 1
+        mouseScrollReversed = false
         mouseLiftOffEnabled = false
         mouseLiftOffHeight = 6
         mouseRestingDistance = nil
