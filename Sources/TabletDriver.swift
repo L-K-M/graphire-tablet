@@ -53,6 +53,7 @@ final class TabletDriver {
     private var tool: Tool = .pen
     private var cursor = CGPoint.zero
     private var lastRaw: CGPoint?
+    private var puckMotion = PuckMotion()
     private var mouseLifted = false
     private var smoothed: CGPoint?
     private var rawPoint = CGPoint.zero
@@ -80,6 +81,14 @@ final class TabletDriver {
     private var leftIsDown: Bool { tipDown || buttonLeftDown }
 
     // MARK: - Lifecycle
+
+    init() {
+        // Posting tablet events must allow the user's other mice and trackpads to keep working.
+        let localInput: CGEventFilterMask = [.permitLocalMouseEvents, .permitLocalKeyboardEvents, .permitSystemDefinedEvents]
+        source?.localEventsSuppressionInterval = 0
+        source?.setLocalEventsFilterDuringSuppressionState(localInput, state: .eventSuppressionStateSuppressionInterval)
+        source?.setLocalEventsFilterDuringSuppressionState(localInput, state: .eventSuppressionStateRemoteMouseDrag)
+    }
 
     func start() {
         let m = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
@@ -249,9 +258,15 @@ final class TabletDriver {
         if model.supportsMouseLiftOff {
             updateMouseLift(distance: Int(d[7] & 0x3f), leftPressed: left && !tipDown)
         }
+        // The physical mouse or trackpad can move the system pointer between puck reports.
+        // Start both movement and button events at its current location.
+        cursor = CGEvent(source: nil)?.location ?? cursor
         if !mouseLifted {
-            let point = relativePoint(raw)
-            if point != cursor { postMotion(to: point) }
+            let delta = puckMotion.delta(for: raw, resolution: model.resolution, scale: relativeSpeed)
+            if delta != .zero {
+                let point = relativeDestination(dx: delta.dx, dy: delta.dy)
+                if point != cursor { postMotion(to: point) }
+            }
         }
         if left != tipDown { tipDown = left; postLeft(down: left) }
         if right != rightDown {
@@ -263,8 +278,10 @@ final class TabletDriver {
             post(middle ? .otherMouseDown : .otherMouseUp, button: .center, clickState: 1)
         }
         if wheel != 0 {
-            CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1,
-                    wheel1: Int32(wheel), wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+            let event = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1,
+                                wheel1: Int32(wheel), wheel2: 0, wheel3: 0)
+            event?.location = cursor
+            event?.post(tap: .cghidEventTap)
         }
     }
 
@@ -286,8 +303,7 @@ final class TabletDriver {
         }
         if wasLifted != mouseLifted {
             // Ignore sideways movement in the air, including the first sample on landing.
-            lastRaw = nil
-            if !mouseLifted { cursor = CGEvent(source: nil)?.location ?? cursor }
+            puckMotion = PuckMotion()
         }
     }
 
@@ -349,6 +365,7 @@ final class TabletDriver {
     private func enterProximity() {
         inProximity = true
         lastRaw = nil
+        puckMotion = PuckMotion()
         smoothed = nil
         cursor = CGEvent(source: nil)?.location ?? .zero
         state.tool = tool == .pen ? "Pen" : tool == .eraser ? "Eraser" : "Mouse"
@@ -356,6 +373,7 @@ final class TabletDriver {
     }
 
     private func leaveProximity() {
+        if tool == .mouse { cursor = CGEvent(source: nil)?.location ?? cursor }
         if tipDown { tipDown = false; if !buttonLeftDown { postLeft(down: false) } }
         if buttonLeftDown { buttonLeftDown = false; postLeft(down: false) }
         if rightDown { rightDown = false; post(.rightMouseUp, button: .right, clickState: 1) }
@@ -486,11 +504,16 @@ final class TabletDriver {
         return CGPoint(x: rect.minX + nx * (rect.width - 1), y: rect.minY + ny * (rect.height - 1))
     }
 
+    private var relativeSpeed: Double { Self.relativeScale * settings.mouseSpeed * 80 / model.resolution }
+
     private func relativePoint(_ raw: CGPoint) -> CGPoint {
         defer { lastRaw = raw }
         guard let last = lastRaw else { return cursor }
-        let scale = Self.relativeScale * settings.mouseSpeed * 80 / model.resolution
-        var p = CGPoint(x: cursor.x + (raw.x - last.x) * scale, y: cursor.y + (raw.y - last.y) * scale)
+        return relativeDestination(dx: (raw.x - last.x) * relativeSpeed, dy: (raw.y - last.y) * relativeSpeed)
+    }
+
+    private func relativeDestination(dx: CGFloat, dy: CGFloat) -> CGPoint {
+        var p = CGPoint(x: cursor.x + dx, y: cursor.y + dy)
         let b = Displays.desktopBounds()
         p.x = min(max(p.x, b.minX), b.maxX - 1)
         p.y = min(max(p.y, b.minY), b.maxY - 1)

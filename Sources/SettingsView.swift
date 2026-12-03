@@ -37,6 +37,13 @@ struct PressureBar: View {
 }
 
 struct SettingsView: View {
+    private enum Tab: String, CaseIterable {
+        case general = "General"
+        case pen = "Pen"
+        case mouse = "Mouse"
+    }
+
+    @State private var tab: Tab = .general
     @ObservedObject var settings = Settings.shared
     @ObservedObject var state = TabletState.shared
     @State private var displays = Displays.all()
@@ -61,13 +68,32 @@ struct SettingsView: View {
                 set: { settings.pressureCurve = pow(2, $0 * 1.5) })
     }
 
+    private var liftOffHeight: Binding<Double> {
+        Binding(get: { settings.mouseLiftOffHeight },
+                set: { settings.mouseLiftOffHeight = $0.rounded() })
+    }
+
     var body: some View {
-        TabView {
-            generalTab.tabItem { Label("General", systemImage: "gearshape") }
-            penTab.tabItem { Label("Pen", systemImage: "pencil.tip") }
-            mouseTab.tabItem { Label("Mouse", systemImage: "computermouse") }
+        VStack(spacing: 0) {
+            Picker("Settings tabs", selection: $tab) {
+                ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .padding(.top, 12)
+
+            Group {
+                switch tab {
+                case .general: generalTab
+                case .pen: penTab
+                case .mouse: mouseTab
+                }
+            }
+            .scrollContentBackground(.hidden)
         }
         .frame(width: 500, height: 560)
+        .background(Color(nsColor: .windowBackgroundColor))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             displays = Displays.all()
         }
@@ -79,11 +105,11 @@ struct SettingsView: View {
             Section("Status") {
                 LabeledContent("Tablet", value: connectionText)
                 if !state.accessibilityGranted {
-                    LabeledContent("Permission") {
-                        HStack {
-                            Text("Accessibility access needed").foregroundStyle(.red)
-                            Button("Open Settings…") { Privacy.openAccessibility() }
-                        }
+                    HStack {
+                        Text("Accessibility permission needed")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("Open Settings…") { Privacy.openAccessibility() }
                     }
                 }
                 LabeledContent("Tool", value: state.tool)
@@ -176,29 +202,33 @@ struct SettingsView: View {
     private var mouseTab: some View {
         Form {
             Section("Tracking") {
-                Slider(value: $settings.mouseSpeed, in: 0.25...4) {
+                Slider(value: $settings.mouseSpeed, in: 0.25...12) {
                     Text("Speed")
                 } minimumValueLabel: { Text("Slow") } maximumValueLabel: { Text("Fast") }
                 .help("Also sets the pen speed in relative mode.")
             }
 
-            Section("Lift-off height") {
+            Section {
                 if state.supportsMouseLiftOff {
                     Toggle("Stop tracking when lifted", isOn: $settings.mouseLiftOffEnabled)
                     if settings.mouseLiftOffEnabled {
-                        Slider(value: $settings.mouseLiftOffHeight, in: 1...63, step: 1) {
+                        Slider(value: liftOffHeight, in: 1...63) {
                             VStack(alignment: .leading) {
-                                Text("Cutoff")
-                                Text("\(Int(settings.mouseLiftOffHeight)) sensor counts")
+                                Text("Lift-off height")
+                                Text("\(Int(settings.mouseLiftOffHeight)) / 63")
                                     .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                             }
                         } minimumValueLabel: { Text("Lower") } maximumValueLabel: { Text("Higher") }
-                        .accessibilityValue("\(Int(settings.mouseLiftOffHeight)) sensor counts")
+                        .accessibilityLabel("Lift-off height")
+                        .accessibilityValue("\(Int(settings.mouseLiftOffHeight)) out of 63")
 
                         if let rest = settings.mouseRestingDistance {
-                            LabeledContent("Current height") {
+                            LabeledContent("Height above tablet") {
                                 if let distance = state.mouseDistance {
-                                    Text("\(abs(distance - rest)) sensor counts").monospacedDigit()
+                                    let height = abs(distance - rest)
+                                    Text("\(height) / 63")
+                                        .monospacedDigit()
+                                        .accessibilityLabel("\(height) out of 63")
                                 } else {
                                     Text("Mouse out of range").foregroundStyle(.secondary)
                                 }
@@ -212,6 +242,12 @@ struct SettingsView: View {
                 } else {
                     Text("Connect a Graphire ET-0405-U to adjust lift-off height.")
                         .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Lift-off")
+            } footer: {
+                if state.supportsMouseLiftOff && settings.mouseLiftOffEnabled {
+                    Text("Height is relative to the tablet surface. Zero is the calibrated resting position.")
                 }
             }
         }
