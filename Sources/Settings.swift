@@ -73,8 +73,10 @@ final class Settings: ObservableObject {
     @Published var mouseLiftOffEnabled: Bool { didSet { d.set(mouseLiftOffEnabled, forKey: "mouseLiftOffEnabled") } }
     /// Distance from the resting reading, in sensor counts.
     @Published var mouseLiftOffHeight: Double { didSet { d.set(mouseLiftOffHeight, forKey: "mouseLiftOffHeight") } }
-    /// Set by a left click with the puck resting on the tablet.
+    /// Reference reading with the puck resting on the tablet.
     @Published var mouseRestingDistance: Int? { didSet { d.set(mouseRestingDistance, forKey: "mouseRestingDistance") } }
+    /// Highest relative reading observed during the most recent completed surface sweep.
+    @Published var mouseSurfacePeak: Int? { didSet { d.set(mouseSurfacePeak, forKey: "mouseSurfacePeak") } }
     /// 0 = raw, up to 0.8 = heavy smoothing of pen jitter.
     @Published var smoothing: Double { didSet { d.set(smoothing, forKey: "smoothing") } }
     @Published var padBackButton: PadAction { didSet { d.set(padBackButton.rawValue, forKey: "padBackButton") } }
@@ -110,6 +112,9 @@ final class Settings: ObservableObject {
         mouseRestingDistance = (d.object(forKey: "mouseRestingDistance") as? Int).flatMap {
             (0...63).contains($0) ? $0 : nil
         }
+        mouseSurfacePeak = (d.object(forKey: "mouseSurfacePeak") as? Int).flatMap {
+            (0..<63).contains($0) ? $0 : nil
+        }
         smoothing = d.double(forKey: "smoothing")
         padBackButton = PadAction(rawValue: d.string(forKey: "padBackButton") ?? "") ?? .back
         padForwardButton = PadAction(rawValue: d.string(forKey: "padForwardButton") ?? "") ?? .forward
@@ -130,6 +135,7 @@ final class Settings: ObservableObject {
         mouseLiftOffEnabled = false
         mouseLiftOffHeight = 6
         mouseRestingDistance = nil
+        mouseSurfacePeak = nil
         smoothing = 0.25
         padBackButton = .back
         padForwardButton = .forward

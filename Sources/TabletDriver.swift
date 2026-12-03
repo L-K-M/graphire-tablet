@@ -38,6 +38,7 @@ final class TabletDriver {
     enum Tool { case pen, eraser, mouse }
 
     private let settings = Settings.shared
+    private let calibration = MouseCalibration.shared
     private let state = TabletState.shared
     private let source = CGEventSource(stateID: .hidSystemState)
     private var manager: IOHIDManager?
@@ -122,6 +123,10 @@ final class TabletDriver {
         }
 
         let nc = NotificationCenter.default
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.calibration.interrupted()
+            })
         observers.append(nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                         object: nil, queue: .main) { [weak self] _ in self?.mappingRect = nil })
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
@@ -131,6 +136,11 @@ final class TabletDriver {
             })
         settings.objectWillChange
             .sink { [weak self] in DispatchQueue.main.async { self?.mappingRect = nil } }
+            .store(in: &cancellables)
+        settings.$mouseLiftOffEnabled.removeDuplicates()
+            .sink { [weak self] enabled in
+                if !enabled { self?.calibration.cancel() }
+            }
             .store(in: &cancellables)
     }
 
@@ -150,6 +160,7 @@ final class TabletDriver {
 
     private func removed(_ dev: IOHIDDevice) {
         Log.write("tablet removed")
+        calibration.interrupted()
         if inProximity { leaveProximity() }
         device = nil
         state.modelName = ""
@@ -256,7 +267,9 @@ final class TabletDriver {
         buttonMask = 0
 
         if model.supportsMouseLiftOff {
-            updateMouseLift(distance: Int(d[7] & 0x3f), leftPressed: left && !tipDown)
+            let distance = Int(d[7] & 0x3f)
+            calibration.record(distance: distance, point: raw)
+            updateMouseLift(distance: distance)
         }
         // The physical mouse or trackpad can move the system pointer between puck reports.
         // Start both movement and button events at its current location.
@@ -285,19 +298,17 @@ final class TabletDriver {
         }
     }
 
-    private func updateMouseLift(distance: Int, leftPressed: Bool) {
+    private func updateMouseLift(distance: Int) {
         if state.mouseDistance != distance { state.mouseDistance = distance }
-        if settings.mouseLiftOffEnabled && settings.mouseRestingDistance == nil && leftPressed {
-            settings.mouseRestingDistance = distance
-        }
 
         let wasLifted = mouseLifted
         if settings.mouseLiftOffEnabled, let rest = settings.mouseRestingDistance {
             // Some pucks report distance on an inverted scale. Use the change from rest.
             let height = abs(distance - rest)
             let cutoff = Int(settings.mouseLiftOffHeight)
-            // Require a small return towards the surface before resuming near the cutoff.
-            mouseLifted = wasLifted ? height > max(0, cutoff - 2) : height >= cutoff
+            // Leave a dead band where possible, but resume at every calibrated surface height.
+            let resume = min(cutoff - 1, max(0, cutoff - 2, settings.mouseSurfacePeak ?? 0))
+            mouseLifted = wasLifted ? height > resume : height >= cutoff
         } else {
             mouseLifted = false
         }
@@ -373,6 +384,7 @@ final class TabletDriver {
     }
 
     private func leaveProximity() {
+        if tool == .mouse { calibration.interrupted() }
         if tool == .mouse { cursor = CGEvent(source: nil)?.location ?? cursor }
         if tipDown { tipDown = false; if !buttonLeftDown { postLeft(down: false) } }
         if buttonLeftDown { buttonLeftDown = false; postLeft(down: false) }

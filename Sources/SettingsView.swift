@@ -46,6 +46,7 @@ struct SettingsView: View {
     @State private var tab: Tab = .general
     @ObservedObject var settings = Settings.shared
     @ObservedObject var state = TabletState.shared
+    @ObservedObject private var calibration = MouseCalibration.shared
     @State private var displays = Displays.all()
     @State private var openAtLogin = LoginItem.isEnabled
 
@@ -221,8 +222,9 @@ struct SettingsView: View {
                         } minimumValueLabel: { Text("Lower") } maximumValueLabel: { Text("Higher") }
                         .accessibilityLabel("Lift-off height")
                         .accessibilityValue("\(Int(settings.mouseLiftOffHeight)) out of 63")
+                        .disabled(calibration.secondsRemaining != nil)
 
-                        if let rest = settings.mouseRestingDistance {
+                        if calibration.secondsRemaining == nil, let rest = settings.mouseRestingDistance {
                             LabeledContent("Height above tablet") {
                                 if let distance = state.mouseDistance {
                                     let height = abs(distance - rest)
@@ -233,10 +235,6 @@ struct SettingsView: View {
                                     Text("Mouse out of range").foregroundStyle(.secondary)
                                 }
                             }
-                            Button("Recalibrate") { settings.mouseRestingDistance = nil }
-                        } else {
-                            Text("Rest the Graphire mouse flat on the tablet and left-click once to set its resting height.")
-                                .foregroundStyle(.secondary)
                         }
                     }
                 } else {
@@ -248,6 +246,37 @@ struct SettingsView: View {
             } footer: {
                 if state.supportsMouseLiftOff && settings.mouseLiftOffEnabled {
                     Text("Height is relative to the tablet surface. Zero is the calibrated resting position.")
+                }
+            }
+
+            if state.supportsMouseLiftOff && settings.mouseLiftOffEnabled {
+                Section {
+                    Text("Keep the mouse flat and sweep it over the whole tablet for 10 seconds.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let seconds = calibration.secondsRemaining {
+                        LabeledContent("Time remaining", value: "\(seconds) s")
+                            .monospacedDigit()
+                        if let peak = calibration.peakHeight {
+                            LabeledContent("Highest reading") {
+                                Text("\(peak) / 63")
+                                    .monospacedDigit()
+                                    .accessibilityLabel("\(peak) out of 63")
+                            }
+                        }
+                        Button("Cancel") { calibration.cancel() }
+                    } else {
+                        Button(settings.mouseRestingDistance == nil ? "Calibrate" : "Recalibrate") {
+                            calibration.start()
+                        }
+                        if let message = calibration.message {
+                            Text(message).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                } header: {
+                    Text("Calibration")
+                } footer: {
+                    Text("Calibration sets lift-off height one step above the highest reading.")
                 }
             }
         }

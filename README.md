@@ -78,7 +78,11 @@ Hover the pen to move the pointer, and touch the tablet to click. Pressure is se
 
 ### Adjust mouse lift-off on the ET-0405-U
 
-In **Settings → Mouse**, enable **Stop tracking when lifted**, rest the cordless mouse flat on the tablet and left-click once to calibrate. **Height above tablet** shows how far you have lifted the mouse on a relative scale, with zero at the resting position. Lower **Lift-off height** to stop tracking sooner. Lift the mouse, move it sideways and set it down to resume at the current pointer position. You can recalibrate at any time. With lift-off disabled (the default), the mouse tracks throughout its hardware detection range.
+1. In **Settings → Mouse**, enable **Stop tracking when lifted** and rest the cordless mouse flat on the tablet.
+2. Select **Calibrate**. Keep the mouse flat and sweep the whole tablet during the 10-second countdown, including the edges and corners. You can cancel and start again.
+3. Calibration sets **Lift-off height** one step above the highest relative reading from the sweep. Try lifting the mouse, moving it sideways and setting it down. Lower the slider to stop tracking sooner, or raise it if normal movement stops tracking.
+
+**Height above tablet** shows the current reading on the same relative scale, with zero at the calibrated resting position. Select **Recalibrate** to repeat the sweep. Lift-off is disabled by default.
 
 ## Disabling the Wacom driver
 
