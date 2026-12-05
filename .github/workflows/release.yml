@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    name: Build and publish macOS app
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build, test and package
+        run: scripts/build.sh --no-reveal
+
+      - name: Assert artifact metadata and notices
+        run: |
+          set -euo pipefail
+          zip="dist/GraphireTablet-${GITHUB_REF_NAME}-macos-arm64.zip"
+          test -s "$zip"
+          unzip -l "$zip" | grep -q 'Graphire Tablet.app/Contents/Resources/Third-Party-Notices.txt'
+          unzip -p "$zip" 'Graphire Tablet.app/Contents/Info.plist' | grep -q 'ch.lkmc.GraphireTablet'
+          unzip -p "$zip" 'Graphire Tablet.app/Contents/Info.plist' | grep -q 'MIT License'
+
+      - name: Publish the GitHub release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Graphire Tablet ${{ github.ref_name }}
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: dist/*.zip
