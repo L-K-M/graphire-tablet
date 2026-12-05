@@ -9,7 +9,7 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.graphiretablet.driver</string>
+	<string>ch.lkmc.GraphireTablet</string>
 	<key>CFBundleName</key>
 	<string>Graphire Tablet</string>
 	<key>CFBundlePackageType</key>

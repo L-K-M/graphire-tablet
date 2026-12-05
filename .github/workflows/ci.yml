@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-test:
+    name: Build and test macOS app
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build, test and package
+        run: scripts/build.sh --no-reveal
+
+      - name: Assert artifact metadata and notices
+        run: |
+          set -euo pipefail
+          zip=$(echo dist/GraphireTablet-v*-macos-arm64.zip)
+          test -s "$zip"
+          unzip -l "$zip" | grep -q 'Graphire Tablet.app/Contents/Resources/Third-Party-Notices.txt'
+          unzip -p "$zip" 'Graphire Tablet.app/Contents/Info.plist' | grep -q 'ch.lkmc.GraphireTablet'
+          unzip -p "$zip" 'Graphire Tablet.app/Contents/Info.plist' | grep -q 'MIT License'
+          unzip -l "$zip" | grep -q 'Graphire Tablet.app/Contents/MacOS/GraphireTablet'
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: graphire-tablet-macos-arm64
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14

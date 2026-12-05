@@ -1,0 +1,9 @@
+Graphire Tablet third-party notices
+
+This build contains no bundled third-party library dependencies. It links to
+Apple system frameworks provided by macOS and uses the Swift toolchain runtime
+provided by the operating system or development tools.
+
+Graphire Tablet is derived from Walter Tengler's upstream graphire-tablet
+project. The upstream project and this fork are distributed under the MIT
+License; see the LICENSE file bundled beside this notice.
