@@ -3,7 +3,7 @@
 > [!IMPORTANT]
 > LLM disclosure: This codebase was written with substantial help from large language models: AI coding agents working from the [`AGENTS.md`](AGENTS.md) brief in this repo.
 
-**Latest release:** v<!-- version -->1.2.1<!-- /version --> · [Download](https://github.com/L-K-M/graphire-tablet/releases/latest)
+**Latest release:** v<!-- version -->1.2.2<!-- /version --> · [Download](https://github.com/L-K-M/graphire-tablet/releases/latest)
 
 This is a fork of Walter Tengler’s native macOS driver for Wacom USB tablets. For installation instructions, supported models, and the driver documentation, see the [original Graphire Tablet project](https://github.com/portwally/graphire-tablet).
 
